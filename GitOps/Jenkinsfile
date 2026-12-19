@@ -1,125 +1,154 @@
 @Library('Shared') _
+
 pipeline {
-    agent {label 'Node'}
-    
+    agent {
+        label 'Node'
+    }
+
     parameters {
-        string(name: 'FRONTEND_DOCKER_TAG', defaultValue: '', description: 'Frontend Docker tag of the image built by the CI job')
-        string(name: 'BACKEND_DOCKER_TAG', defaultValue: '', description: 'Backend Docker tag of the image built by the CI job')
+        string(
+            name: 'FRONTEND_DOCKER_TAG',
+            defaultValue: '',
+            description: 'Frontend Docker image tag from CI'
+        )
+        string(
+            name: 'BACKEND_DOCKER_TAG',
+            defaultValue: '',
+            description: 'Backend Docker image tag from CI'
+        )
+    }
+
+    environment {
+        GITHUB_REPO = 'https://github.com/Dawood1375/Wanderlust-Mega-Project.git'
+        GITHUB_BRANCH = 'main'
+        DOCKERHUB_USER = 'dawoodashraf'
     }
 
     stages {
-        stage("Workspace cleanup"){
-            steps{
-                script{
-                    cleanWs()
-                }
-            }
-        }
-        
-        stage('Git: Code Checkout') {
+        stage('Validate Parameters') {
             steps {
-                script{
-                    code_checkout("https://github.com/LondheShubham153/Wanderlust-Mega-Project.git","main")
+                script {
+                    if (!params.FRONTEND_DOCKER_TAG?.trim() ||
+                        !params.BACKEND_DOCKER_TAG?.trim()) {
+                        error('Both Docker image tags are required.')
+                    }
+
+                    if (!(params.FRONTEND_DOCKER_TAG ==~ /[a-zA-Z0-9_.-]+/) ||
+                        !(params.BACKEND_DOCKER_TAG ==~ /[a-zA-Z0-9_.-]+/)) {
+                        error('Invalid Docker image tag.')
+                    }
                 }
             }
         }
-        
-        stage('Verify: Docker Image Tags') {
+
+        stage('Workspace Cleanup') {
             steps {
-                script{
-                    echo "FRONTEND_DOCKER_TAG: ${params.FRONTEND_DOCKER_TAG}"
-                    echo "BACKEND_DOCKER_TAG: ${params.BACKEND_DOCKER_TAG}"
+                cleanWs()
+            }
+        }
+
+        stage('Git Checkout') {
+            steps {
+                script {
+                    code_checkout(
+                        env.GITHUB_REPO,
+                        env.GITHUB_BRANCH
+                    )
                 }
             }
         }
-        
-        
-        stage("Update: Kubernetes manifests"){
-            steps{
-                script{
-                    dir('kubernetes'){
-                        sh """
-                            sed -i -e s/wanderlust-backend-beta.*/wanderlust-backend-beta:${params.BACKEND_DOCKER_TAG}/g backend.yaml
-                        """
-                    }
-                    
-                    dir('kubernetes'){
-                        sh """
-                            sed -i -e s/wanderlust-frontend-beta.*/wanderlust-frontend-beta:${params.FRONTEND_DOCKER_TAG}/g frontend.yaml
-                        """
-                    }
-                    
-                }
+
+        stage('Verify Manifests') {
+            steps {
+                sh '''
+                    set -e
+                    test -f kubernetes/backend.yaml
+                    test -f kubernetes/frontend.yaml
+                    test -f kubernetes/mongodb.yaml
+                    test -f kubernetes/redis.yaml
+                    test -f kubernetes/namespace.yaml
+                    test -f kubernetes/persistentVolumeClaim.yaml
+                '''
             }
         }
-        
-        stage("Git: Code update and push to GitHub"){
-            steps{
-                script{
-                    withCredentials([gitUsernamePassword(credentialsId: 'Github-cred', gitToolName: 'Default')]) {
-                        sh '''
-                        echo "Checking repository status: "
-                        git status
-                    
-                        echo "Adding changes to git: "
-                        git add .
-                        
-                        echo "Commiting changes: "
-                        git commit -m "Updated environment variables"
-                        
-                        echo "Pushing changes to github: "
-                        git push https://github.com/LondheShubham153/Wanderlust-Mega-Project.git main
+
+        stage('Update Kubernetes Image Tags') {
+            steps {
+                sh """
+                    set -e
+
+                    sed -i -E 's|^([[:space:]]*image:[[:space:]]*).*wanderlust-backend-beta:[^[:space:]]+|\\\\1${DOCKERHUB_USER}/wanderlust-backend-beta:${params.BACKEND_DOCKER_TAG}|' kubernetes/backend.yaml
+
+                    sed -i -E 's|^([[:space:]]*image:[[:space:]]*).*wanderlust-frontend-beta:[^[:space:]]+|\\\\1${DOCKERHUB_USER}/wanderlust-frontend-beta:${params.FRONTEND_DOCKER_TAG}|' kubernetes/frontend.yaml
+
+                    echo "Updated image references:"
+                    grep -n 'image:' kubernetes/backend.yaml kubernetes/frontend.yaml
+                """
+            }
+        }
+
+        stage('Commit and Push GitOps Changes') {
+            steps {
+                withCredentials([
+                    gitUsernamePassword(
+                        credentialsId: 'Github-cred',
+                        gitToolName: 'Default'
+                    )
+                ]) {
+                    sh '''
+                        set -e
+
+                        git config user.name "Dawood Ashraf"
+                        git config user.email "dawoodashraf@users.noreply.github.com"
+
+                        git add kubernetes/backend.yaml kubernetes/frontend.yaml
+
+                        if git diff --cached --quiet; then
+                            echo "No manifest changes to commit."
+                        else
+                            git commit -m "Update Kubernetes Docker image tags"
+                            git push origin HEAD:main
+                        fi
                     '''
-                    }
                 }
             }
         }
     }
-  post {
+
+    post {
         success {
-            script {
-                emailext attachLog: true,
-                from: 'trainwithshubham@gmail.com',
-                subject: "Wanderlust Application has been updated and deployed - '${currentBuild.result}'",
+            emailext(
+                attachLog: true,
+                subject: "Wanderlust CD - SUCCESS - Build ${env.BUILD_NUMBER}",
                 body: """
-                    <html>
-                    <body>
-                        <div style="background-color: #FFA07A; padding: 10px; margin-bottom: 10px;">
-                            <p style="color: black; font-weight: bold;">Project: ${env.JOB_NAME}</p>
-                        </div>
-                        <div style="background-color: #90EE90; padding: 10px; margin-bottom: 10px;">
-                            <p style="color: black; font-weight: bold;">Build Number: ${env.BUILD_NUMBER}</p>
-                        </div>
-                        <div style="background-color: #87CEEB; padding: 10px; margin-bottom: 10px;">
-                            <p style="color: black; font-weight: bold;">URL: ${env.BUILD_URL}</p>
-                        </div>
-                    </body>
-                    </html>
-            """,
-            to: 'trainwithshubham@gmail.com',
-            mimeType: 'text/html'
-            }
+Wanderlust CD completed successfully.
+
+Frontend:
+${env.DOCKERHUB_USER}/wanderlust-frontend-beta:${params.FRONTEND_DOCKER_TAG}
+
+Backend:
+${env.DOCKERHUB_USER}/wanderlust-backend-beta:${params.BACKEND_DOCKER_TAG}
+
+Build URL: ${env.BUILD_URL}
+""",
+                to: 'dawoodash.cloud@gmail.com'
+            )
         }
-      failure {
-            script {
-                emailext attachLog: true,
-                from: 'trainwithshubham@gmail.com',
-                subject: "Wanderlust Application build failed - '${currentBuild.result}'",
+
+        failure {
+            emailext(
+                attachLog: true,
+                subject: "Wanderlust CD - FAILED - Build ${env.BUILD_NUMBER}",
                 body: """
-                    <html>
-                    <body>
-                        <div style="background-color: #FFA07A; padding: 10px; margin-bottom: 10px;">
-                            <p style="color: black; font-weight: bold;">Project: ${env.JOB_NAME}</p>
-                        </div>
-                        <div style="background-color: #90EE90; padding: 10px; margin-bottom: 10px;">
-                            <p style="color: black; font-weight: bold;">Build Number: ${env.BUILD_NUMBER}</p>
-                        </div>
-                    </body>
-                    </html>
-            """,
-            to: 'trainwithshubham@gmail.com',
-            mimeType: 'text/html'
-            }
+Wanderlust CD failed.
+
+Project: ${env.JOB_NAME}
+Build: ${env.BUILD_NUMBER}
+Build URL: ${env.BUILD_URL}
+""",
+                to: 'dawoodash.cloud@gmail.com'
+            )
         }
     }
 }
+

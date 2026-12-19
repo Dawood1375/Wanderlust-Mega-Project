@@ -3,8 +3,6 @@ kind: Deployment
 metadata:
   name: frontend-deployment
   namespace: wanderlust
-  labels:
-    app: frontend
 spec:
   replicas: 1
   selector:
@@ -12,15 +10,17 @@ spec:
       app: frontend
   template:
     metadata:
-      name: frontend
       labels:
         app: frontend
     spec:
       containers:
         - name: frontend
-          image: trainwithshubham/wanderlust-frontend-beta:v2.2
+          image: dawoodashraf/wanderlust-frontend-beta:v2.2
           ports:
             - containerPort: 5173
+          env:
+            - name: VITE_API_PATH
+              value: "http://localhost:31100"
 ---
 apiVersion: v1
 kind: Service
@@ -28,11 +28,10 @@ metadata:
   name: frontend-service
   namespace: wanderlust
 spec:
-  type: NodePort
+  type: ClusterIP
   selector:
     app: frontend
   ports:
     - port: 5173
       targetPort: 5173
-      protocol: TCP
-      nodePort: 31000
+

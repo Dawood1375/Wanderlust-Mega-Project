@@ -3,8 +3,6 @@ kind: Deployment
 metadata:
   name: mongo-deployment
   namespace: wanderlust
-  labels:
-    app: mongo
 spec:
   replicas: 1
   selector:
@@ -12,13 +10,12 @@ spec:
       app: mongo
   template:
     metadata:
-      name: mongo
       labels:
         app: mongo
     spec:
       containers:
         - name: mongo
-          image: mongo
+          image: mongo:7
           ports:
             - containerPort: 27017
           volumeMounts:
@@ -28,7 +25,6 @@ spec:
         - name: mongo-storage
           persistentVolumeClaim:
             claimName: mongo-pvc
-
 ---
 apiVersion: v1
 kind: Service
@@ -41,4 +37,4 @@ spec:
   ports:
     - port: 27017
       targetPort: 27017
-      protocol: TCP
+
