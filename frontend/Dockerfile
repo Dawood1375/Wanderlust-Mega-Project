@@ -8,7 +8,7 @@ WORKDIR /app
 COPY package*.json ./
 
 # Install dependencies
-RUN npm install
+RUN npm config set maxsockets 2 && npm config set fetch-retries 5 && npm config set fetch-timeout 600000 && (for i in 1 2 3 4 5 6; do npm install --no-audit --no-fund && exit 0; echo retry $i; sleep 5; done; exit 1)
 
 # Copy the rest of the application code
 COPY . .
