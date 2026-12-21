@@ -31,7 +31,7 @@ spec:
     spec:
       containers:
         - name: backend
-          image: dawoodashraf/wanderlust-backend-beta:v2.1
+          image: dawoodashraf/wanderlust-backend-beta:v3
           ports:
             - containerPort: 8080
           envFrom:

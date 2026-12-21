@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: dawoodashraf/wanderlust-frontend-beta:v2.2
+          image: dawoodashraf/wanderlust-frontend-beta:v3
           ports:
             - containerPort: 5173
           env:
